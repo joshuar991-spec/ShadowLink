@@ -1,0 +1,26 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-yaml
+      - id: check-added-large-files
+
+  - repo: https://github.com/IliaIdakiev/clang-format-pre-commit-hook
+    rev: v0.1.0
+    hooks:
+      - id: clang-format
+        name: clang-format
+        entry: clang-format
+        language: system
+        files: '^((src|include|test)/).*\.(c|h|cpp|hpp|cc|hh)$'
+
+  - repo: local
+    hooks:
+      - id: run-clang-tidy
+        name: run-clang-tidy
+        entry: scripts/run-clang-tidy.sh
+        language: script
+        files: '^((src|include|test)/).*\.(c|cpp|cc|hpp|hh|h)$'
+        stages: [push]

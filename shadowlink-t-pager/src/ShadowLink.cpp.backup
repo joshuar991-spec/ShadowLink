@@ -1,0 +1,126 @@
+#include "ShadowLink.h"
+#include <algorithm>
+
+namespace shadowlink {
+
+ShadowlinkNode::ShadowlinkNode(const std::string& id, ILoRaDriver* radio, ITimeProvider* time_provider, ILogger* logger)
+    : node_id_(id), radio_(radio), time_(time_provider), logger_(logger) {
+    public_key_ = mock_key_gen(id);
+}
+
+void ShadowlinkNode::add_neighbor(const std::string& neighbor_id, const std::string& neighbor_pub_key, float quality) {
+    peer_public_keys_[neighbor_id] = neighbor_pub_key;
+    link_scores_[neighbor_id] = quality;
+    neighbors_.push_back(neighbor_id);
+    last_heard_from_[neighbor_id] = time_->now_ms();
+}
+
+void ShadowlinkNode::remove_neighbor(const std::string& neighbor_id) {
+    peer_public_keys_.erase(neighbor_id);
+    link_scores_.erase(neighbor_id);
+    neighbors_.erase(std::remove(neighbors_.begin(), neighbors_.end(), neighbor_id), neighbors_.end());
+    last_heard_from_.erase(neighbor_id);
+}
+
+void ShadowlinkNode::check_neighbor_timeouts() {
+    ms_t now = time_->now_ms();
+    for (auto it = last_heard_from_.begin(); it != last_heard_from_.end();) {
+        if (now - it->second > NEIGHBOR_TIMEOUT_MS) {
+            std::string id = it->first;
+            ++it; // advance iterator before modifying containers
+            remove_neighbor(id);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void ShadowlinkNode::enqueue_packet(const ShadowlinkPacket& sl_packet, const std::string& incoming_from_id) {
+    transmission_queue_.push_back({PRIORITIES.at(sl_packet.priority), sl_packet, incoming_from_id});
+    std::sort(transmission_queue_.begin(), transmission_queue_.end(), [](const QueueItem& a, const QueueItem& b) {
+        return a.priority_value < b.priority_value;
+    });
+}
+
+void ShadowlinkNode::process_queue() {
+    while (!transmission_queue_.empty()) {
+        const auto& item = transmission_queue_.front();
+        if (radio_->sendPacket(item.incoming_from_id, item.sl_packet.serialize())) {
+            seen_packets_.push_back(item.sl_packet.packet_id);
+            transmission_queue_.erase(transmission_queue_.begin());
+        } else {
+            break; // Stop processing if sending fails
+        }
+    }
+}
+
+void ShadowlinkNode::learn_path(const std::string& dest_id, const std::vector<std::string>& path_to_dest) {
+    path_cache_[dest_id] = {path_to_dest, time_->now_ms()};
+}
+
+float ShadowlinkNode::calculate_path_score(const std::vector<std::string>& path) {
+    float score = 0.0f;
+    for (const auto& neighbor : path) {
+        score += link_scores_[neighbor];
+    }
+    if (path.empty()) return 0.0f;
+    return score / static_cast<float>(path.size());
+}
+
+void ShadowlinkNode::check_timeouts() {
+    ms_t now = time_->now_ms();
+    for (auto it = pending_acks_.begin(); it != pending_acks_.end();) {
+        if (now - it->second.sent_time > RETRY_TIMEOUT_MS) {
+            if (it->second.retries < RETRY_LIMIT) {
+                radio_->sendPacket(it->first, it->second.packet.serialize());
+                it->second.sent_time = now;
+                it->second.retries++;
+            } else {
+                it = pending_acks_.erase(it);
+            }
+        } else {
+            ++it;
+        }
+    }
+}
+
+void ShadowlinkNode::send_ack(const ShadowlinkPacket& original_packet) {
+    ShadowlinkPacket ack_packet;
+    ack_packet.packet_id = original_packet.packet_id;
+    ack_packet.sender_id = node_id_;
+    ack_packet.dest_id = original_packet.sender_id;
+    ack_packet.packet_type = "ACK";
+    radio_->sendPacket(original_packet.sender_id, ack_packet.serialize());
+}
+
+void ShadowlinkNode::handle_received_packet(const std::string& raw_data, const std::string& incoming_from_id) {
+    ShadowlinkPacket packet = ShadowlinkPacket::deserialize(raw_data);
+    if (std::find(seen_packets_.begin(), seen_packets_.end(), packet.packet_id) == seen_packets_.end()) {
+        seen_packets_.push_back(packet.packet_id);
+        // Process the packet based on its type
+        if (packet.packet_type == "ACK") {
+            pending_acks_.erase(packet.packet_id);
+        } else {
+            // Handle other packet types (e.g., FLOOD, DIRECT, HEARTBEAT)
+            enqueue_packet(packet, incoming_from_id);
+        }
+    }
+}
+
+void ShadowlinkNode::send_heartbeat() {
+    if (time_->now_ms() - last_heartbeat_sent_ms_ > HEARTBEAT_INTERVAL_MS) {
+        ShadowlinkPacket heartbeat_packet;
+        heartbeat_packet.packet_id = mock_key_gen(node_id_);
+        heartbeat_packet.sender_id = node_id_;
+        heartbeat_packet.dest_id = "BROADCAST";
+        heartbeat_packet.packet_type = "HEARTBEAT";
+        radio_->sendPacket("BROADCAST", heartbeat_packet.serialize());
+        last_heartbeat_sent_ms_ = time_->now_ms();
+    }
+}
+
+bool ShadowlinkNode::has_neighbor(const std::string& id) const {
+    return std::find(neighbors_.begin(), neighbors_.end(), id) != neighbors_.end();
+}
+
+} // namespace shadowlink

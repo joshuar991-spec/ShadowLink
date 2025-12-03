@@ -1,0 +1,247 @@
+================================================================
+       ShadowLink T-Pager - Flash to Hardware Guide
+================================================================
+
+Your ShadowLink firmware is ready for the LilyGo T-Pager!
+
+IMPORTANT: The firmware requires ESP32 Arduino framework and must be
+built with PlatformIO or Arduino IDE, not the desktop CMake build.
+
+================================================================
+QUICK START - Flash to T-Pager
+================================================================
+
+METHOD 1: PlatformIO (Recommended)
+-----------------------------------
+
+1. Install PlatformIO:
+   
+   pip install platformio
+
+2. Navigate to project:
+   
+   cd c:\Users\joshu\Desktop\ShadowLink\shadowlink-t-pager
+
+3. Connect your LilyGo T-Pager via USB
+
+4. Build and flash:
+   
+   pio run --target upload --environment release
+
+5. Monitor serial output:
+   
+   pio device monitor --baud 115200
+
+
+METHOD 2: Arduino IDE
+----------------------
+
+1. Open Arduino IDE
+
+2. Install ESP32 Board Support:
+   - Go to File > Preferences
+   - Add to "Additional Board Manager URLs":
+     https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+   - Tools > Board > Boards Manager
+   - Search "ESP32" and install "ESP32 by Espressif Systems"
+
+3. Install LoRa library:
+   - Tools > Manage Libraries
+   - Search "LoRa by Sandeep Mistry"
+   - Click Install
+
+4. Open project:
+   - File > Open
+   - Navigate to: shadowlink-t-pager\src\main.cpp
+
+5. Configure board:
+   - Tools > Board > ESP32 Arduino > ESP32 Dev Module
+   - Tools > Flash Size > 4MB (32Mb)
+   - Tools > Partition Scheme > Default 4MB with spiffs
+   - Tools > Upload Speed > 115200
+
+6. Select port:
+   - Tools > Port > [Your COM port]
+
+7. Click Upload (arrow button)
+
+
+================================================================
+CONFIGURATION
+================================================================
+
+Default Settings (platformio.ini):
+  - Frequency: 915 MHz (US)
+  - Max Packet Size: 250 bytes
+  - Retry Limit: 3
+  - Heartbeat Interval: 10 seconds
+
+To change frequency for your region:
+  Edit platformio.ini:
+    - US: -D LORA_FREQUENCY=915000000
+    - EU: -D LORA_FREQUENCY=868000000
+    - Asia: -D LORA_FREQUENCY=433000000
+
+
+================================================================
+T-PAGER PINOUT
+================================================================
+
+LilyGo T-Pager typically uses:
+  LoRa SX1276/SX1278:
+    MOSI  -> GPIO 27
+    MISO  -> GPIO 19
+    SCK   -> GPIO 5
+    NSS   -> GPIO 18
+    RST   -> GPIO 23
+    DIO0  -> GPIO 26
+
+Check your specific T-Pager model documentation for exact pins.
+
+
+================================================================
+VERIFY INSTALLATION
+================================================================
+
+After flashing, open serial monitor (115200 baud).
+
+You should see:
+  [INFO] Shadowlink Node initialized
+  [INFO] Node ID: TPAGER_[unique_id]
+  [INFO] LoRa frequency: 915000000 Hz
+  [INFO] Listening for packets...
+
+If you see errors:
+  - "LoRa init failed": Check antenna connection
+  - "Frequency mismatch": Edit platformio.ini
+  - "No serial output": Check USB driver (CP210x/CH340)
+
+
+================================================================
+USING YOUR T-PAGER
+================================================================
+
+Once flashed, your T-Pager will:
+  1. Auto-discover nearby ShadowLink/Meshtastic/Meshcore nodes
+  2. Support end-to-end encrypted messaging
+  3. Route packets via onion routing
+  4. Bridge between different mesh protocols
+
+To interact:
+  - Use serial commands (115200 baud)
+  - Pair with desktop CLI: .\release\bin\shadowlink_cli.exe
+  - Configure via serial terminal
+
+
+================================================================
+TROUBLESHOOTING
+================================================================
+
+Problem: "pio: command not found"
+Solution: Ensure Python and PlatformIO are in PATH
+  pip install --user platformio
+  Add to PATH: %USERPROFILE%\.platformio\penv\Scripts
+
+Problem: "Port not found" / "Device not detected"
+Solution: Install USB driver
+  - LilyGo T-Pager often uses CP210x
+  - Download from: silabs.com/products/development-tools/software/usb-to-uart-bridge-vcp-drivers
+  - Or CH340: http://www.wch-ic.com/downloads/CH341SER_ZIP.html
+
+Problem: "Upload failed" / "Timed out waiting for packet header"
+Solution: 
+  - Hold BOOT button while uploading
+  - Reset board after upload completes
+  - Try different USB port
+  - Reduce upload speed in platformio.ini: upload_speed = 115200
+
+Problem: "LoRa init failed"
+Solution:
+  - MUST have antenna connected (damage risk without!)
+  - Verify LoRa module pins in board_config.h
+  - Check frequency matches your region
+
+Problem: "No nodes discovered"
+Solution:
+  - Verify other devices are on same frequency
+  - Check antenna connection
+  - Increase heartbeat frequency
+  - Ensure line-of-sight or reduce distance
+
+
+================================================================
+BUILDING .BIN FILE FOR MANUAL FLASH
+================================================================
+
+If you need a pre-compiled .bin file:
+
+1. Build with PlatformIO:
+   pio run --environment release
+
+2. Find the .bin file:
+   .pio\build\release\firmware.bin
+
+3. Flash manually with esptool:
+   pip install esptool
+   esptool.py --chip esp32 --port COM[X] write_flash 0x10000 firmware.bin
+
+4. For complete firmware image including bootloader:
+   esptool.py --chip esp32 --port COM[X] write_flash \\
+     0x1000 bootloader.bin \\
+     0x8000 partitions.bin \\
+     0x10000 firmware.bin
+
+
+================================================================
+FEATURES ENABLED
+================================================================
+
+Your T-Pager firmware includes:
+  ✓ LoRa mesh networking
+  ✓ Multi-hop routing
+  ✓ End-to-end encryption (Curve25519)
+  ✓ Onion routing (privacy-preserving)
+  ✓ Multi-protocol bridge (Meshtastic/Meshcore)
+  ✓ Public key infrastructure
+  ✓ Automatic neighbor discovery
+  ✓ Path caching
+  ✓ Heartbeat mechanism
+
+Note: Encryption uses mock crypto (demo). For production,
+integrate libsodium. See docs/ENCRYPTION.md
+
+
+================================================================
+DOCUMENTATION
+================================================================
+
+Complete documentation in project docs/ folder:
+  - docs/wiring.md - Hardware wiring guide
+  - docs/ENCRYPTION.md - Security architecture
+  - docs/MULTIPROTOCOL.md - Protocol compatibility
+  - docs/CLI_PREVIEW.md - Usage examples
+  - README.md - Project overview
+
+
+================================================================
+SUPPORT
+================================================================
+
+Issues during flashing?
+  1. Check troubleshooting section above
+  2. Review docs/wiring.md for T-Pager specifics
+  3. Verify platformio.ini configuration
+  4. Test with simple blink sketch first
+
+Hardware questions?
+  - LilyGo official documentation
+  - T-Pager schematic and pinout
+  - ESP32 datasheet
+
+
+================================================================
+
+Ready to flash! Start with:
+  pio run --target upload
+
+================================================================

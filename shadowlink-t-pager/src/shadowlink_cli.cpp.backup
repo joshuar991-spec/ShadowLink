@@ -1,0 +1,227 @@
+// Minimal interactive CLI for Shadowlink Node (DESKTOP_BUILD only)
+#include <iostream>
+#include <sstream>
+#include <memory>
+#include <string>
+#include <vector>
+#include <random>
+#include "ShadowLink.h"
+#include "LoRaDriver.h"
+#include "Logger.h"
+#include "TimeProvider.h"
+#include "MeshProtocol.h"
+
+using namespace shadowlink;
+
+static std::string next_packet_id(ITimeProvider* time) {
+    static int seq = 0;
+    std::ostringstream os;
+    os << "PKT_" << time->now_ms() << "_" << (seq++);
+    return os.str();
+}
+
+static void print_help() {
+    std::cout << "Shadowlink CLI commands:\n";
+    std::cout << "  help                 - show this help\n";
+    std::cout << "  shadows              - list shadows\n";
+    std::cout << "  add_shadow <id> <quality> - add shadow with link quality (float)\n";
+    std::cout << "  remove_shadow <id>   - remove shadow\n";
+    std::cout << "  send <dest> <payload> - enqueue payload to dest\n";
+    std::cout << "  receive              - poll for received radio packet and handle it\n";
+    std::cout << "  process              - process transmission queue\n";
+    std::cout << "  heartbeat            - send heartbeat\n";
+    std::cout << "  time                 - show time (ms) from TimeProvider\n";
+    std::cout << "  paths                - show cached paths\n";
+    std::cout << "  \n";
+    std::cout << "  === Multi-Protocol Commands ===\n";
+    std::cout << "  enable_protocol <MT|MC|SL> - enable Meshtastic/Meshcore/ShadowLink\n";
+    std::cout << "  import_key <id> <hex> <protocol> - import public key (MT/MC/SL)\n";
+    std::cout << "  show_keys            - display registered public keys\n";
+    std::cout << "  send_multi <dest> <payload> - send with auto protocol selection\n";
+    std::cout << "  bridge_stats         - show protocol bridging statistics\n";
+    std::cout << "  \n";
+    std::cout << "  === Encryption Commands ===\n";
+    std::cout << "  generate_keys        - generate new Curve25519 keypair\n";
+    std::cout << "  show_my_key          - display this node's public key\n";
+    std::cout << "  send_secure <dest> <payload> <hop1> [hop2] ... - send onion-routed message\n";
+    std::cout << "  \n";
+    std::cout << "  exit|quit            - exit CLI\n";
+}
+
+int main(int argc, char** argv) {
+    (void)argc; (void)argv;
+    // Initialize logger, time, and driver
+    auto logger_owner = std::make_unique<Logger>();
+    ILogger* logger = logger_owner.get();
+    auto tp = std::make_unique<TimeProvider>();
+    auto radio = std::make_unique<LoRaDriver>();
+    // Ensure LoRa is initialized to the default frequency for tests
+    radio->initialize(LORA_FREQUENCY);
+
+    // Create multi-protocol node instead of basic ShadowlinkNode
+    MultiProtocolNode multinode("CLI_Node", radio.get(), tp.get(), logger);
+    ShadowlinkNode& node = *multinode.shadowlink_node();
+
+    std::cout << "Shadowlink Multi-Protocol CLI (DESKTOP_BUILD)\nType 'help' for commands." << std::endl;
+    std::string line;
+    print_help();
+    while (true) {
+        std::cout << "> ";
+        if (!std::getline(std::cin, line)) break;
+        std::istringstream ss(line);
+        std::string cmd;
+        ss >> cmd;
+        if (cmd == "" ) continue;
+        if (cmd == "help") {
+            print_help();
+        } else if (cmd == "shadows") {
+            const auto& vec = node.neighbors();
+            std::cout << "Shadows (" << vec.size() << "):\n";
+            for (const auto& n : vec) std::cout << "  " << n << "\n";
+        } else if (cmd == "add_shadow") {
+            std::string id; float quality = 1.0f;
+            ss >> id >> quality;
+            if (id.empty()) { std::cout << "Usage: add_shadow <id> <quality>\n"; continue; }
+            node.add_neighbor(id, mock_key_gen(id), quality);
+            std::cout << "Added shadow: " << id << " quality=" << quality << "\n";
+        } else if (cmd == "remove_shadow") {
+            std::string id;
+            ss >> id;
+            if (id.empty()) { std::cout << "Usage: remove_shadow <id>\n"; continue; }
+            node.remove_neighbor(id);
+            std::cout << "Removed shadow: " << id << "\n";
+        } else if (cmd == "send") {
+            std::string dest;
+            std::string payload;
+            ss >> dest;
+            std::getline(ss, payload);
+            if (dest.empty() || payload.empty()) { std::cout << "Usage: send <dest> <payload>\n"; continue; }
+            // Trim leading space from payload
+            if (!payload.empty() && payload[0] == ' ') payload.erase(0, 1);
+            ShadowlinkPacket pkt;
+            pkt.packet_id = next_packet_id(tp.get());
+            pkt.sender_id = "CLI_Node";
+            pkt.dest_id = dest;
+            pkt.encrypted_data = payload;
+            pkt.packet_type = "DIRECT";
+            node.enqueue_packet(pkt, dest);
+            std::cout << "Enqueued packet to " << dest << " with id " << pkt.packet_id << "\n";
+        } else if (cmd == "receive") {
+            std::string raw = radio->receivePacket();
+            if (!raw.empty()) {
+                node.handle_received_packet(raw, "RADIO");
+                std::cout << "Received: " << raw << "\n";
+            } else {
+                std::cout << "No packet available.\n";
+            }
+        } else if (cmd == "process") {
+            node.process_queue();
+            std::cout << "Processed queue.\n";
+        } else if (cmd == "heartbeat") {
+            node.send_heartbeat();
+            std::cout << "Heartbeat sent.\n";
+        } else if (cmd == "time") {
+            std::cout << "Now (ms): " << tp->now_ms() << "\n";
+        } else if (cmd == "paths") {
+            const auto& pc = node.path_cache();
+            std::cout << "Path cache entries: " << pc.size() << "\n";
+            for (const auto& kv : pc) {
+                std::cout << "  " << kv.first << " : ";
+                for (const auto& hop : kv.second.first) std::cout << hop << ",";
+                std::cout << " (ts=" << kv.second.second << ")\n";
+            }
+        } else if (cmd == "check_timeouts") {
+            node.check_timeouts();
+            node.check_neighbor_timeouts();
+            std::cout << "Checked timeouts.\n";
+        } else if (cmd == "enable_protocol") {
+            std::string protocol;
+            ss >> protocol;
+            if (protocol == "MT" || protocol == "meshtastic") {
+                multinode.enable_meshtastic(true);
+                std::cout << "Meshtastic protocol enabled.\n";
+            } else if (protocol == "MC" || protocol == "meshcore") {
+                multinode.enable_meshcore(true);
+                std::cout << "Meshcore protocol enabled.\n";
+            } else if (protocol == "SL" || protocol == "shadowlink") {
+                multinode.enable_shadowlink(true);
+                std::cout << "ShadowLink protocol enabled.\n";
+            } else {
+                std::cout << "Unknown protocol. Use: MT, MC, or SL\n";
+            }
+        } else if (cmd == "import_key") {
+            std::string id, key_hex, protocol_hint;
+            ss >> id >> key_hex >> protocol_hint;
+            if (id.empty() || key_hex.empty()) {
+                std::cout << "Usage: import_key <node_id> <key_hex> <protocol>\n";
+                continue;
+            }
+            multinode.import_public_key(id, key_hex, protocol_hint);
+            std::cout << "Imported key for " << id << " (" << protocol_hint << ")\n";
+        } else if (cmd == "show_keys") {
+            multinode.export_public_keys();
+        } else if (cmd == "send_multi") {
+            std::string dest, payload;
+            ss >> dest;
+            std::getline(ss, payload);
+            if (dest.empty() || payload.empty()) {
+                std::cout << "Usage: send_multi <dest> <payload>\n";
+                continue;
+            }
+            if (!payload.empty() && payload[0] == ' ') payload.erase(0, 1);
+            multinode.send_to_node(dest, payload);
+            std::cout << "Sent to " << dest << " via auto-selected protocol.\n";
+        } else if (cmd == "bridge_stats") {
+            std::cout << "Protocol Bridge Statistics:\n";
+            std::cout << "  (Statistics tracking in progress)\n";
+        } else if (cmd == "generate_keys") {
+            auto keypair = multinode.get_bridge().generate_keypair();
+            multinode.set_node_keypair(keypair);
+            std::cout << "Generated new Curve25519 keypair\n";
+            std::cout << "Public key: " 
+                     << multinode.get_bridge().bytes_to_hex(keypair.public_key).substr(0, 32) 
+                     << "...\n";
+        } else if (cmd == "show_my_key") {
+            auto& bridge = multinode.get_bridge();
+            auto pubkey = bridge.get_public_key(multinode.get_node_id());
+            if (pubkey.empty()) {
+                std::cout << "No public key registered for this node\n";
+            } else {
+                std::cout << "Node ID: " << multinode.get_node_id() << "\n";
+                std::cout << "Public Key: " << bridge.bytes_to_hex(pubkey) << "\n";
+            }
+        } else if (cmd == "send_secure") {
+            std::string dest_id, payload;
+            ss >> dest_id >> std::ws;
+            if (ss.peek() != EOF) {
+                ss >> payload;
+                std::vector<std::string> route_path;
+                std::string hop;
+                while (ss >> hop) {
+                    route_path.push_back(hop);
+                }
+                if (route_path.empty()) {
+                    std::cout << "Error: No route hops specified\n";
+                } else {
+                    std::cout << "Sending secure message to " << dest_id 
+                             << " via " << route_path.size() << " hops: ";
+                    for (const auto& h : route_path) {
+                        std::cout << h << " ";
+                    }
+                    std::cout << "\n";
+                    multinode.send_secure_routed(dest_id, payload, route_path);
+                    std::cout << "Onion packet created and sent\n";
+                }
+            } else {
+                std::cout << "Usage: send_secure <dest> <payload> <hop1> [hop2] ...\n";
+            }
+        } else if (cmd == "exit" || cmd == "quit") {
+            std::cout << "Exiting...\n";
+            break;
+        } else {
+            std::cout << "Unknown command: " << cmd << " (type 'help' for commands)\n";
+        }
+    }
+
+    return 0;
+}

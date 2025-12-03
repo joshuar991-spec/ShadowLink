@@ -1,0 +1,10 @@
+#include "Logger.h"
+#include <memory>
+
+namespace shadowlink {
+
+// Define global logger pointer; initialization happens in runtime (main or tests)
+// to avoid uncontrolled allocations and allow ownership by caller.
+ILogger* logger = nullptr;
+
+} // namespace shadowlink

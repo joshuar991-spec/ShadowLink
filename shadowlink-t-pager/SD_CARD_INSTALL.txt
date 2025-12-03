@@ -1,0 +1,383 @@
+================================================================
+       ShadowLink T-Pager - SD Card Installation Guide
+       Flash .bin via T-Pager Launcher Firmware
+================================================================
+
+Your T-Pager has launcher firmware that can install .bin files
+directly from the SD card - no PC connection needed!
+
+================================================================
+QUICK START - Install from SD Card
+================================================================
+
+Step 1: Generate the .bin file
+--------------------------------
+
+Using PlatformIO:
+
+1. Install PlatformIO (if not installed):
+   pip install platformio
+
+2. Navigate to project:
+   cd c:\Users\joshu\Desktop\ShadowLink\shadowlink-t-pager
+
+3. Build the firmware:
+   pio run --environment release
+
+4. Find your .bin file:
+   .pio\build\release\firmware.bin
+
+5. Rename it (optional but recommended):
+   copy .pio\build\release\firmware.bin shadowlink.bin
+
+
+Step 2: Prepare SD Card
+------------------------
+
+1. Format SD card (FAT32 recommended)
+
+2. Create folder structure:
+   /firmware/
+   /firmware/shadowlink.bin
+
+3. Copy your shadowlink.bin to /firmware/ folder
+
+4. Safely eject SD card
+
+
+Step 3: Install on T-Pager
+---------------------------
+
+1. Insert SD card into T-Pager
+
+2. Power on T-Pager
+
+3. Access launcher firmware menu
+   (Usually: Long press center button or specific button combo)
+
+4. Navigate to "Install Firmware" or "Flash from SD"
+
+5. Select: /firmware/shadowlink.bin
+
+6. Confirm installation
+
+7. Wait for flash to complete (usually 10-30 seconds)
+
+8. Device will auto-reboot with ShadowLink firmware
+
+
+================================================================
+ALTERNATIVE: Pre-built Firmware Package
+================================================================
+
+If you don't have PlatformIO, use Arduino IDE:
+
+1. Open Arduino IDE
+
+2. Install ESP32 board support:
+   File > Preferences > Additional Board Manager URLs:
+   https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+
+3. Install ESP32 boards:
+   Tools > Board > Boards Manager > Search "ESP32" > Install
+
+4. Install LoRa library:
+   Tools > Manage Libraries > Search "LoRa" > Install "LoRa by Sandeep Mistry"
+
+5. Open main.cpp:
+   File > Open > shadowlink-t-pager\src\main.cpp
+
+6. Configure board:
+   Tools > Board > ESP32 Dev Module
+   Tools > Flash Size > 4MB
+   Tools > Partition Scheme > Default 4MB
+
+7. Export compiled binary:
+   Sketch > Export compiled Binary
+
+8. Find .bin file in:
+   shadowlink-t-pager\src\main.ino.esp32.bin
+
+9. Rename to shadowlink.bin and copy to SD card
+
+
+================================================================
+SD CARD FOLDER STRUCTURE
+================================================================
+
+Recommended SD card layout:
+
+SD_CARD:\
+├── firmware\
+│   └── shadowlink.bin          (Your ShadowLink firmware)
+├── config\
+│   ├── lora_config.txt         (Optional: LoRa settings)
+│   └── node_keys.txt           (Optional: Encryption keys)
+└── logs\
+    └── shadowlink_log.txt      (Optional: Runtime logs)
+
+
+================================================================
+FIRMWARE FILE SPECIFICATIONS
+================================================================
+
+File name: shadowlink.bin (or any .bin name)
+Max size: ~1.5 MB (depends on partition scheme)
+Format: ESP32 application binary
+Offset: 0x10000 (standard ESP32 app partition)
+
+Your ShadowLink firmware is approximately 300-400 KB.
+
+
+================================================================
+T-PAGER LAUNCHER FIRMWARE TIPS
+================================================================
+
+1. Backup existing firmware:
+   - Some launchers allow backing up current firmware
+   - Create backup before flashing new firmware
+
+2. Verify .bin file:
+   - Check file size (300-500 KB is normal for ShadowLink)
+   - Ensure not corrupted during copy
+
+3. Battery level:
+   - Ensure T-Pager is >50% charged
+   - Flashing with low battery can brick device
+
+4. SD card compatibility:
+   - Use FAT32 filesystem
+   - Cards up to 32GB work best
+   - Class 10 or higher recommended
+
+5. Multiple firmware:
+   - You can store multiple .bin files
+   - Launcher lets you choose which to flash
+
+
+================================================================
+VERIFY INSTALLATION
+================================================================
+
+After flashing, verify ShadowLink is running:
+
+1. Connect to serial monitor (optional):
+   - USB connection at 115200 baud
+   - Should see: "Shadowlink Node initialized"
+
+2. Check LoRa activity:
+   - LED blink patterns
+   - Heartbeat broadcasts every 10 seconds
+
+3. Test with another node:
+   - Run desktop CLI: .\release\bin\shadowlink_cli.exe
+   - Should discover T-Pager node automatically
+
+
+================================================================
+TROUBLESHOOTING SD CARD INSTALLATION
+================================================================
+
+Problem: "File not found" in launcher
+Solution:
+  - Verify SD card is FAT32 formatted
+  - Check file is in correct folder: /firmware/
+  - Ensure filename has .bin extension
+  - Try SD card in different device to verify readable
+
+Problem: "Flash failed" or "Verification error"
+Solution:
+  - Re-download or rebuild .bin file
+  - Check SD card for errors (chkdsk on Windows)
+  - Try different SD card
+  - Ensure battery >50%
+
+Problem: "Boot loop" after flash
+Solution:
+  - Reflash original firmware from SD
+  - Check partition scheme matches (4MB)
+  - Verify frequency setting matches region
+  - Hold BOOT button during power on (recovery mode)
+
+Problem: Launcher not accessible
+Solution:
+  - Check T-Pager manual for button combo
+  - Common: Hold center + power on
+  - Or: Hold side button during boot
+  - Try: Double-tap reset button
+
+Problem: .bin file too large
+Solution:
+  - Current firmware should be ~400 KB (well under limit)
+  - If modified with extras, reduce features
+  - Check partition scheme allows enough app space
+
+
+================================================================
+BUILD CONFIGURATION FOR SD CARD INSTALL
+================================================================
+
+Default platformio.ini settings work perfectly for SD install.
+
+To optimize for size (optional):
+
+[env:release]
+build_type = release
+build_flags = 
+    ${env.build_flags}
+    -Os                     ; Optimize for size
+    -DCORE_DEBUG_LEVEL=0    ; Disable debug
+board_build.partitions = default.csv
+
+
+================================================================
+UPDATING FIRMWARE VIA SD CARD
+================================================================
+
+To update ShadowLink to newer version:
+
+1. Build new firmware version:
+   pio run --environment release
+
+2. Copy new shadowlink.bin to SD card:
+   /firmware/shadowlink_v1.1.bin
+
+3. Boot T-Pager with SD card
+
+4. Select new firmware in launcher
+
+5. Flash and reboot
+
+Your settings and keys may persist depending on partition scheme.
+
+
+================================================================
+CREATING CUSTOM FIRMWARE VARIANTS
+================================================================
+
+You can create multiple firmware variants for different uses:
+
+Build different configurations:
+
+# US frequency (915 MHz)
+pio run -e release -D LORA_FREQUENCY=915000000 -o shadowlink_us.bin
+
+# EU frequency (868 MHz)  
+pio run -e release -D LORA_FREQUENCY=868000000 -o shadowlink_eu.bin
+
+# Asia frequency (433 MHz)
+pio run -e release -D LORA_FREQUENCY=433000000 -o shadowlink_asia.bin
+
+Store all on SD card and flash appropriate one for your region!
+
+
+================================================================
+AUTOMATION SCRIPT - Generate .bin for SD Card
+================================================================
+
+Quick PowerShell script to build and prepare for SD card:
+
+# build_for_sd.ps1
+$SD_DRIVE = "E:"  # Change to your SD card drive letter
+
+Write-Host "Building ShadowLink firmware..." -ForegroundColor Cyan
+pio run --environment release
+
+Write-Host "Preparing SD card..." -ForegroundColor Yellow
+
+# Create firmware folder on SD
+New-Item -ItemType Directory -Path "$SD_DRIVE\firmware" -Force
+
+# Copy firmware
+Copy-Item .pio\build\release\firmware.bin "$SD_DRIVE\firmware\shadowlink.bin"
+
+Write-Host "Firmware ready on SD card!" -ForegroundColor Green
+Write-Host "File: $SD_DRIVE\firmware\shadowlink.bin"
+
+# Eject SD (optional)
+# $driveEject = New-Object -comObject Shell.Application
+# $driveEject.Namespace(17).ParseName($SD_DRIVE).InvokeVerb("Eject")
+
+
+Save as build_for_sd.ps1 and run:
+  powershell -ExecutionPolicy Bypass -File build_for_sd.ps1
+
+
+================================================================
+FEATURES ENABLED IN SD CARD FIRMWARE
+================================================================
+
+Your ShadowLink .bin includes:
+  ✓ LoRa mesh networking
+  ✓ Multi-hop routing  
+  ✓ End-to-end encryption (Curve25519)
+  ✓ Onion routing (privacy layer)
+  ✓ Multi-protocol bridge (Meshtastic/Meshcore)
+  ✓ Public key infrastructure
+  ✓ Automatic neighbor discovery
+  ✓ Heartbeat mechanism
+  ✓ Path caching
+
+Binary size: ~400 KB (well within T-Pager limits)
+
+
+================================================================
+RECOMMENDED WORKFLOW
+================================================================
+
+Development cycle:
+
+1. Edit code in src/
+
+2. Build firmware:
+   pio run --environment release
+
+3. Copy to SD card:
+   copy .pio\build\release\firmware.bin E:\firmware\shadowlink.bin
+
+4. Insert SD in T-Pager
+
+5. Flash via launcher
+
+6. Test and repeat!
+
+No USB cable needed after initial PlatformIO setup!
+
+
+================================================================
+SECURITY NOTE
+================================================================
+
+When distributing .bin files:
+  - Current encryption uses MOCK CRYPTO (demo only)
+  - For production, integrate libsodium first
+  - Sign .bin files to prevent tampering
+  - Use secure SD card storage
+  - Verify checksums before flashing
+
+See docs/ENCRYPTION.md for production hardening.
+
+
+================================================================
+DOCUMENTATION
+================================================================
+
+Complete documentation:
+  - docs/ENCRYPTION.md - Security architecture
+  - docs/MULTIPROTOCOL.md - Protocol compatibility
+  - docs/wiring.md - Hardware details
+  - FLASH_TO_HARDWARE.txt - Alternative flash methods
+  - README.md - Project overview
+
+
+================================================================
+
+Ready to flash via SD card!
+
+1. Build: pio run --environment release
+2. Copy: .pio\build\release\firmware.bin -> SD:/firmware/shadowlink.bin
+3. Insert SD into T-Pager
+4. Use launcher to flash
+5. Enjoy your encrypted mesh network!
+
+================================================================

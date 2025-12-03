@@ -1,0 +1,907 @@
+#include "MeshProtocol.h"
+#include <sstream>
+#include <iomanip>
+#include <algorithm>
+
+namespace shadowlink {
+
+// ============================================================================
+// Meshtastic PublicKey Implementation
+// ============================================================================
+
+namespace meshtastic {
+
+std::string PublicKey::to_hex() const {
+    std::ostringstream os;
+    for (auto byte : key_bytes) {
+        os << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(byte);
+    }
+    return os.str();
+}
+
+PublicKey PublicKey::from_hex(const std::string& hex) {
+    PublicKey pk;
+    for (size_t i = 0; i < hex.length(); i += 2) {
+        std::string byte_str = hex.substr(i, 2);
+        uint8_t byte = static_cast<uint8_t>(std::stoi(byte_str, nullptr, 16));
+        pk.key_bytes.push_back(byte);
+    }
+    return pk;
+}
+
+std::string MeshtasticPacket::serialize() const {
+    std::ostringstream os;
+    os << "MT|" << id << "|" << from_key.to_hex() << "|" << to_key.to_hex() << "|"
+       << static_cast<int>(type) << "|" << hop_limit << "|" << hop_start << "|"
+       << (want_ack ? 1 : 0) << "|" << rx_time << "|";
+    
+    // Serialize payload as hex
+    for (auto byte : payload) {
+        os << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(byte);
+    }
+    os << "|";
+    
+    // Serialize via_path
+    for (const auto& pk : via_path) {
+        os << pk.to_hex() << ",";
+    }
+    
+    return os.str();
+}
+
+MeshtasticPacket MeshtasticPacket::deserialize(const std::string& data) {
+    MeshtasticPacket pkt;
+    std::istringstream iss(data);
+    std::string token;
+    std::vector<std::string> parts;
+    
+    while (std::getline(iss, token, '|')) {
+        parts.push_back(token);
+    }
+    
+    if (parts.size() >= 10 && parts[0] == "MT") {
+        pkt.id = std::stoul(parts[1]);
+        pkt.from_key = PublicKey::from_hex(parts[2]);
+        pkt.to_key = PublicKey::from_hex(parts[3]);
+        pkt.type = static_cast<PacketType>(std::stoi(parts[4]));
+        pkt.hop_limit = static_cast<uint8_t>(std::stoi(parts[5]));
+        pkt.hop_start = static_cast<uint8_t>(std::stoi(parts[6]));
+        pkt.want_ack = (std::stoi(parts[7]) != 0);
+        pkt.rx_time = std::stoul(parts[8]);
+        
+        // Deserialize payload
+        const std::string& payload_hex = parts[9];
+        for (size_t i = 0; i < payload_hex.length(); i += 2) {
+            std::string byte_str = payload_hex.substr(i, 2);
+            pkt.payload.push_back(static_cast<uint8_t>(std::stoi(byte_str, nullptr, 16)));
+        }
+        
+        // Deserialize via_path if present
+        if (parts.size() > 10 && !parts[10].empty()) {
+            std::istringstream path_stream(parts[10]);
+            std::string key_hex;
+            while (std::getline(path_stream, key_hex, ',')) {
+                if (!key_hex.empty()) {
+                    pkt.via_path.push_back(PublicKey::from_hex(key_hex));
+                }
+            }
+        }
+    }
+    
+    return pkt;
+}
+
+} // namespace meshtastic
+
+// ============================================================================
+// Meshcore Implementation
+// ============================================================================
+
+namespace meshcore {
+
+std::string MeshcorePacket::serialize() const {
+    std::ostringstream os;
+    os << "MC|" << packet_id << "|" << sender_key.to_hex() << "|" << dest_key.to_hex() << "|"
+       << static_cast<int>(type) << "|" << static_cast<int>(ttl) << "|" 
+       << static_cast<int>(priority) << "|" << timestamp << "|";
+    
+    // Serialize encrypted_payload as hex
+    for (auto byte : encrypted_payload) {
+        os << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(byte);
+    }
+    os << "|";
+    
+    // Serialize signature as hex
+    for (auto byte : signature) {
+        os << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(byte);
+    }
+    os << "|";
+    
+    // Serialize route_path
+    for (const auto& pk : route_path) {
+        os << pk.to_hex() << ",";
+    }
+    
+    return os.str();
+}
+
+MeshcorePacket MeshcorePacket::deserialize(const std::string& data) {
+    MeshcorePacket pkt;
+    std::istringstream iss(data);
+    std::string token;
+    std::vector<std::string> parts;
+    
+    while (std::getline(iss, token, '|')) {
+        parts.push_back(token);
+    }
+    
+    if (parts.size() >= 11 && parts[0] == "MC") {
+        pkt.packet_id = std::stoul(parts[1]);
+        pkt.sender_key = PublicKey::from_hex(parts[2]);
+        pkt.dest_key = PublicKey::from_hex(parts[3]);
+        pkt.type = static_cast<CorePacketType>(std::stoi(parts[4]));
+        pkt.ttl = static_cast<uint8_t>(std::stoi(parts[5]));
+        pkt.priority = static_cast<uint8_t>(std::stoi(parts[6]));
+        pkt.timestamp = std::stoul(parts[7]);
+        
+        // Deserialize encrypted_payload
+        const std::string& payload_hex = parts[8];
+        for (size_t i = 0; i < payload_hex.length(); i += 2) {
+            std::string byte_str = payload_hex.substr(i, 2);
+            pkt.encrypted_payload.push_back(static_cast<uint8_t>(std::stoi(byte_str, nullptr, 16)));
+        }
+        
+        // Deserialize signature
+        const std::string& sig_hex = parts[9];
+        for (size_t i = 0; i < sig_hex.length(); i += 2) {
+            std::string byte_str = sig_hex.substr(i, 2);
+            pkt.signature.push_back(static_cast<uint8_t>(std::stoi(byte_str, nullptr, 16)));
+        }
+        
+        // Deserialize route_path if present
+        if (parts.size() > 10 && !parts[10].empty()) {
+            std::istringstream path_stream(parts[10]);
+            std::string key_hex;
+            while (std::getline(path_stream, key_hex, ',')) {
+                if (!key_hex.empty()) {
+                    pkt.route_path.push_back(PublicKey::from_hex(key_hex));
+                }
+            }
+        }
+    }
+    
+    return pkt;
+}
+
+} // namespace meshcore
+
+// ============================================================================
+// MeshProtocolBridge Implementation
+// ============================================================================
+
+MeshProtocolBridge::MeshProtocolBridge() {}
+
+void MeshProtocolBridge::register_public_key(const std::string& node_id, const std::vector<uint8_t>& public_key) {
+    node_keys_[node_id] = public_key;
+    key_to_node_[bytes_to_hex(public_key)] = node_id;
+}
+
+void MeshProtocolBridge::register_meshtastic_key(const std::string& node_id, const meshtastic::PublicKey& key) {
+    register_public_key(node_id, key.key_bytes);
+    node_protocols_[node_id] = ProtocolType::MESHTASTIC;
+}
+
+void MeshProtocolBridge::register_meshcore_key(const std::string& node_id, const meshcore::PublicKey& key) {
+    register_public_key(node_id, key.key_bytes);
+    node_protocols_[node_id] = ProtocolType::MESHCORE;
+}
+
+std::vector<uint8_t> MeshProtocolBridge::get_public_key(const std::string& node_id) const {
+    auto it = node_keys_.find(node_id);
+    if (it != node_keys_.end()) {
+        return it->second;
+    }
+    return {};
+}
+
+std::string MeshProtocolBridge::lookup_node_id(const std::vector<uint8_t>& public_key) const {
+    std::string key_hex = bytes_to_hex(public_key);
+    auto it = key_to_node_.find(key_hex);
+    if (it != key_to_node_.end()) {
+        return it->second;
+    }
+    return "";
+}
+
+meshtastic::MeshtasticPacket MeshProtocolBridge::shadowlink_to_meshtastic(const ShadowlinkPacket& sl_packet) {
+    meshtastic::MeshtasticPacket mt_packet;
+    
+    // Generate packet ID
+    mt_packet.id = static_cast<uint32_t>(std::hash<std::string>{}(sl_packet.packet_id) & 0xFFFFFFFF);
+    
+    // Convert node IDs to public keys
+    auto from_key = get_public_key(sl_packet.sender_id);
+    auto to_key = get_public_key(sl_packet.dest_id);
+    
+    if (!from_key.empty()) mt_packet.from_key.key_bytes = from_key;
+    if (!to_key.empty()) mt_packet.to_key.key_bytes = to_key;
+    
+    // Map packet types
+    if (sl_packet.packet_type == "DIRECT" || sl_packet.packet_type == "FLOOD") {
+        mt_packet.type = meshtastic::PacketType::TEXT_MESSAGE;
+    } else if (sl_packet.packet_type == "HEARTBEAT") {
+        mt_packet.type = meshtastic::PacketType::NODEINFO;
+    } else {
+        mt_packet.type = meshtastic::PacketType::PRIVATE_APP;
+    }
+    
+    // Convert payload to bytes
+    const std::string& data = sl_packet.encrypted_data.empty() ? sl_packet.public_payload : sl_packet.encrypted_data;
+    mt_packet.payload.assign(data.begin(), data.end());
+    
+    // Set hop parameters
+    mt_packet.hop_limit = static_cast<uint8_t>(sl_packet.ttl);
+    mt_packet.hop_start = static_cast<uint8_t>(sl_packet.ttl);
+    mt_packet.want_ack = (sl_packet.packet_type == "DIRECT");
+    mt_packet.rx_time = 0; // Would be set by time provider
+    
+    // Convert path history to public keys
+    for (const auto& hop_id : sl_packet.path_history) {
+        auto hop_key = get_public_key(hop_id);
+        if (!hop_key.empty()) {
+            meshtastic::PublicKey pk;
+            pk.key_bytes = hop_key;
+            mt_packet.via_path.push_back(pk);
+        }
+    }
+    
+    return mt_packet;
+}
+
+meshcore::MeshcorePacket MeshProtocolBridge::shadowlink_to_meshcore(const ShadowlinkPacket& sl_packet) {
+    meshcore::MeshcorePacket mc_packet;
+    
+    mc_packet.packet_id = static_cast<uint32_t>(std::hash<std::string>{}(sl_packet.packet_id) & 0xFFFFFFFF);
+    
+    // Convert node IDs to public keys
+    auto sender_key = get_public_key(sl_packet.sender_id);
+    auto dest_key = get_public_key(sl_packet.dest_id);
+    
+    if (!sender_key.empty()) mc_packet.sender_key.key_bytes = sender_key;
+    if (!dest_key.empty()) mc_packet.dest_key.key_bytes = dest_key;
+    
+    // Map packet types
+    if (sl_packet.packet_type == "DIRECT") {
+        mc_packet.type = meshcore::CorePacketType::TEXT;
+    } else if (sl_packet.packet_type == "HEARTBEAT") {
+        mc_packet.type = meshcore::CorePacketType::TELEMETRY;
+    } else {
+        mc_packet.type = meshcore::CorePacketType::PRIVATE;
+    }
+    
+    // Convert payload
+    const std::string& data = sl_packet.encrypted_data.empty() ? sl_packet.public_payload : sl_packet.encrypted_data;
+    mc_packet.encrypted_payload.assign(data.begin(), data.end());
+    
+    // Generate mock signature (in production, use real Ed25519 signing)
+    std::string sig_data = sl_packet.signature.empty() ? "MOCK_SIG" : sl_packet.signature;
+    mc_packet.signature.assign(sig_data.begin(), sig_data.end());
+    
+    mc_packet.ttl = static_cast<uint8_t>(sl_packet.ttl);
+    mc_packet.priority = static_cast<uint8_t>(PRIORITIES.at(sl_packet.priority));
+    mc_packet.timestamp = 0; // Would be set by time provider
+    
+    // Convert path
+    for (const auto& hop_id : sl_packet.path_history) {
+        auto hop_key = get_public_key(hop_id);
+        if (!hop_key.empty()) {
+            meshcore::PublicKey pk;
+            pk.key_bytes = hop_key;
+            mc_packet.route_path.push_back(pk);
+        }
+    }
+    
+    return mc_packet;
+}
+
+ShadowlinkPacket MeshProtocolBridge::meshtastic_to_shadowlink(const meshtastic::MeshtasticPacket& mt_packet) {
+    ShadowlinkPacket sl_packet;
+    
+    sl_packet.packet_id = "MT_" + std::to_string(mt_packet.id);
+    sl_packet.sender_id = lookup_node_id(mt_packet.from_key.key_bytes);
+    sl_packet.dest_id = lookup_node_id(mt_packet.to_key.key_bytes);
+    
+    // If we don't have node IDs, use key hex as ID
+    if (sl_packet.sender_id.empty()) sl_packet.sender_id = mt_packet.from_key.to_hex().substr(0, 16);
+    if (sl_packet.dest_id.empty()) sl_packet.dest_id = mt_packet.to_key.to_hex().substr(0, 16);
+    
+    // Map packet types
+    switch (mt_packet.type) {
+        case meshtastic::PacketType::TEXT_MESSAGE:
+            sl_packet.packet_type = "DIRECT";
+            break;
+        case meshtastic::PacketType::NODEINFO:
+            sl_packet.packet_type = "HEARTBEAT";
+            break;
+        case meshtastic::PacketType::POSITION:
+            sl_packet.packet_type = "FLOOD";
+            break;
+        default:
+            sl_packet.packet_type = "DIRECT";
+    }
+    
+    // Convert payload
+    sl_packet.encrypted_data.assign(mt_packet.payload.begin(), mt_packet.payload.end());
+    sl_packet.ttl = mt_packet.hop_limit;
+    sl_packet.priority = "STANDARD";
+    
+    // Convert path
+    for (const auto& pk : mt_packet.via_path) {
+        std::string hop_id = lookup_node_id(pk.key_bytes);
+        if (hop_id.empty()) hop_id = pk.to_hex().substr(0, 16);
+        sl_packet.path_history.push_back(hop_id);
+    }
+    
+    return sl_packet;
+}
+
+ShadowlinkPacket MeshProtocolBridge::meshcore_to_shadowlink(const meshcore::MeshcorePacket& mc_packet) {
+    ShadowlinkPacket sl_packet;
+    
+    sl_packet.packet_id = "MC_" + std::to_string(mc_packet.packet_id);
+    sl_packet.sender_id = lookup_node_id(mc_packet.sender_key.key_bytes);
+    sl_packet.dest_id = lookup_node_id(mc_packet.dest_key.key_bytes);
+    
+    if (sl_packet.sender_id.empty()) sl_packet.sender_id = mc_packet.sender_key.to_hex().substr(0, 16);
+    if (sl_packet.dest_id.empty()) sl_packet.dest_id = mc_packet.dest_key.to_hex().substr(0, 16);
+    
+    // Map packet types
+    switch (mc_packet.type) {
+        case meshcore::CorePacketType::TEXT:
+            sl_packet.packet_type = "DIRECT";
+            break;
+        case meshcore::CorePacketType::TELEMETRY:
+            sl_packet.packet_type = "HEARTBEAT";
+            break;
+        case meshcore::CorePacketType::ROUTING:
+            sl_packet.packet_type = "FLOOD";
+            break;
+        default:
+            sl_packet.packet_type = "DIRECT";
+    }
+    
+    sl_packet.encrypted_data.assign(mc_packet.encrypted_payload.begin(), mc_packet.encrypted_payload.end());
+    sl_packet.signature.assign(mc_packet.signature.begin(), mc_packet.signature.end());
+    sl_packet.ttl = mc_packet.ttl;
+    
+    // Map priority
+    if (mc_packet.priority == 1) sl_packet.priority = "EMERGENCY";
+    else if (mc_packet.priority == 2) sl_packet.priority = "STANDARD";
+    else sl_packet.priority = "BACKGROUND";
+    
+    // Convert path
+    for (const auto& pk : mc_packet.route_path) {
+        std::string hop_id = lookup_node_id(pk.key_bytes);
+        if (hop_id.empty()) hop_id = pk.to_hex().substr(0, 16);
+        sl_packet.path_history.push_back(hop_id);
+    }
+    
+    return sl_packet;
+}
+
+bool MeshProtocolBridge::should_bridge_to_meshtastic(const ShadowlinkPacket& packet) const {
+    auto it = node_protocols_.find(packet.dest_id);
+    return (it != node_protocols_.end() && it->second == ProtocolType::MESHTASTIC);
+}
+
+bool MeshProtocolBridge::should_bridge_to_meshcore(const ShadowlinkPacket& packet) const {
+    auto it = node_protocols_.find(packet.dest_id);
+    return (it != node_protocols_.end() && it->second == ProtocolType::MESHCORE);
+}
+
+MeshProtocolBridge::ProtocolType MeshProtocolBridge::detect_protocol(const std::string& raw_data) const {
+    if (raw_data.length() < 3) return ProtocolType::UNKNOWN;
+    
+    if (raw_data.substr(0, 3) == "MT|") return ProtocolType::MESHTASTIC;
+    if (raw_data.substr(0, 3) == "MC|") return ProtocolType::MESHCORE;
+    
+    // Check if it looks like ShadowLink format (contains | delimiters and has expected structure)
+    size_t pipe_count = static_cast<size_t>(std::count(raw_data.begin(), raw_data.end(), '|'));
+    if (pipe_count >= 8) return ProtocolType::SHADOWLINK;
+    
+    return ProtocolType::UNKNOWN;
+}
+
+std::vector<MeshProtocolBridge::RouteInfo> MeshProtocolBridge::find_routes(
+    const std::string& dest_id, const std::string& src_id) {
+    (void)src_id; // Currently unused
+    std::vector<RouteInfo> routes;
+    
+    auto it = bridge_routes_.find(dest_id);
+    if (it != bridge_routes_.end()) {
+        routes = it->second;
+    }
+    
+    return routes;
+}
+
+std::string MeshProtocolBridge::bytes_to_hex(const std::vector<uint8_t>& bytes) const {
+    std::ostringstream os;
+    for (auto byte : bytes) {
+        os << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(byte);
+    }
+    return os.str();
+}
+
+std::vector<uint8_t> MeshProtocolBridge::hex_to_bytes(const std::string& hex) const {
+    std::vector<uint8_t> bytes;
+    for (size_t i = 0; i < hex.length(); i += 2) {
+        std::string byte_str = hex.substr(i, 2);
+        bytes.push_back(static_cast<uint8_t>(std::stoi(byte_str, nullptr, 16)));
+    }
+    return bytes;
+}
+
+std::vector<uint8_t> MeshProtocolBridge::sign_packet(
+    const std::vector<uint8_t>& data, const std::vector<uint8_t>& private_key) {
+    // Mock implementation - in production use libsodium crypto_sign_detached
+    (void)data; (void)private_key;
+    return {0xDE, 0xAD, 0xBE, 0xEF}; // Mock signature
+}
+
+bool MeshProtocolBridge::verify_signature(
+    const std::vector<uint8_t>& data, 
+    const std::vector<uint8_t>& signature, 
+    const std::vector<uint8_t>& public_key) {
+    // Mock implementation - in production use libsodium crypto_sign_verify_detached
+    (void)data; (void)signature; (void)public_key;
+    return true; // Mock verification always succeeds
+}
+
+// ============================================================================
+// Encryption and Key Management
+// ============================================================================
+
+KeyPair MeshProtocolBridge::generate_keypair() {
+    // Mock implementation - in production use libsodium crypto_box_keypair()
+    KeyPair kp;
+    kp.private_key.resize(32);
+    kp.public_key.resize(32);
+    
+    // Generate pseudo-random keys (NOT CRYPTOGRAPHICALLY SECURE - for demo only)
+    for (size_t i = 0; i < 32; ++i) {
+        kp.private_key[i] = static_cast<uint8_t>(rand() % 256);
+        kp.public_key[i] = static_cast<uint8_t>((kp.private_key[i] + i) % 256);
+    }
+    
+    return kp;
+}
+
+std::vector<uint8_t> MeshProtocolBridge::compute_shared_secret(
+    const std::vector<uint8_t>& my_private_key,
+    const std::vector<uint8_t>& their_public_key) {
+    // Mock implementation - in production use libsodium crypto_scalarmult()
+    std::vector<uint8_t> shared_secret(32);
+    
+    for (size_t i = 0; i < 32; ++i) {
+        shared_secret[i] = static_cast<uint8_t>(
+            (my_private_key[i % my_private_key.size()] ^ 
+             their_public_key[i % their_public_key.size()]) & 0xFF
+        );
+    }
+    
+    return shared_secret;
+}
+
+std::vector<uint8_t> MeshProtocolBridge::encrypt_data(
+    const std::vector<uint8_t>& plaintext,
+    const std::vector<uint8_t>& shared_secret,
+    const std::vector<uint8_t>& nonce) {
+    // Mock implementation - in production use libsodium crypto_secretbox_easy()
+    std::vector<uint8_t> ciphertext(plaintext.size());
+    
+    for (size_t i = 0; i < plaintext.size(); ++i) {
+        ciphertext[i] = static_cast<uint8_t>(
+            plaintext[i] ^ 
+            shared_secret[i % shared_secret.size()] ^
+            nonce[i % nonce.size()]
+        );
+    }
+    
+    return ciphertext;
+}
+
+std::vector<uint8_t> MeshProtocolBridge::decrypt_data(
+    const std::vector<uint8_t>& ciphertext,
+    const std::vector<uint8_t>& shared_secret,
+    const std::vector<uint8_t>& nonce) {
+    // XOR is symmetric, so encryption = decryption for this mock
+    return encrypt_data(ciphertext, shared_secret, nonce);
+}
+
+std::vector<uint8_t> MeshProtocolBridge::generate_nonce() {
+    // Mock implementation - in production use libsodium randombytes_buf()
+    std::vector<uint8_t> nonce(24);
+    for (size_t i = 0; i < 24; ++i) {
+        nonce[i] = static_cast<uint8_t>(rand() % 256);
+    }
+    return nonce;
+}
+
+// ============================================================================
+// Onion Routing Implementation
+// ============================================================================
+
+OnionPacket MeshProtocolBridge::create_onion_packet(
+    const std::string& payload,
+    const std::vector<std::string>& route_node_ids,
+    const std::string& dest_id,
+    const std::vector<uint8_t>& sender_private_key) {
+    
+    OnionPacket onion;
+    
+    // Get destination public key
+    auto dest_pubkey = get_public_key(dest_id);
+    if (dest_pubkey.empty()) {
+        // Return empty onion if dest key not found
+        return onion;
+    }
+    
+    // 1. Encrypt final payload for destination
+    auto dest_shared_secret = compute_shared_secret(sender_private_key, dest_pubkey);
+    onion.payload_nonce = generate_nonce();
+    std::vector<uint8_t> payload_bytes(payload.begin(), payload.end());
+    onion.encrypted_payload = encrypt_data(payload_bytes, dest_shared_secret, onion.payload_nonce);
+    
+    // 2. Build onion layers from destination backwards
+    std::vector<uint8_t> current_packet = onion.encrypted_payload;
+    
+    // Start from the end of the route and work backwards
+    for (auto it = route_node_ids.rbegin(); it != route_node_ids.rend(); ++it) {
+        const std::string& hop_id = *it;
+        auto hop_pubkey = get_public_key(hop_id);
+        
+        if (hop_pubkey.empty()) continue;
+        
+        EncryptedHop hop;
+        hop.next_hop_pubkey = hop_pubkey;
+        hop.nonce = generate_nonce();
+        
+        // Prepare routing info: "next_hop_id|packet_data"
+        std::string routing_info;
+        if (it == route_node_ids.rbegin()) {
+            // Last hop before destination
+            routing_info = dest_id + "|FINAL";
+        } else {
+            // Intermediate hop
+            auto prev_it = it - 1;
+            routing_info = *prev_it + "|RELAY";
+        }
+        
+        // Append current packet to routing info
+        std::vector<uint8_t> routing_bytes(routing_info.begin(), routing_info.end());
+        routing_bytes.insert(routing_bytes.end(), current_packet.begin(), current_packet.end());
+        
+        // Encrypt this layer
+        auto shared_secret = compute_shared_secret(sender_private_key, hop_pubkey);
+        hop.encrypted_routing_info = encrypt_data(routing_bytes, shared_secret, hop.nonce);
+        
+        onion.encrypted_hops.insert(onion.encrypted_hops.begin(), hop);
+    }
+    
+    return onion;
+}
+
+MeshProtocolBridge::OnionPeelResult MeshProtocolBridge::peel_onion_layer(
+    const std::vector<uint8_t>& packet_data,
+    const std::vector<uint8_t>& my_private_key) {
+    
+    OnionPeelResult result;
+    result.success = false;
+    result.is_final_destination = false;
+    
+    // Parse packet_data as OnionPacket format
+    // Format: [hop_count(4)][hop1_data][hop2_data]...[encrypted_payload]
+    
+    if (packet_data.size() < 4) return result;
+    
+    // Extract first hop
+    size_t offset = 0;
+    
+    // Read next_hop_pubkey (32 bytes)
+    if (offset + 32 > packet_data.size()) return result;
+    std::vector<uint8_t> next_hop_pubkey(packet_data.begin() + static_cast<long>(offset), 
+                                          packet_data.begin() + static_cast<long>(offset + 32));
+    offset += 32;
+    
+    // Read nonce (24 bytes)
+    if (offset + 24 > packet_data.size()) return result;
+    std::vector<uint8_t> nonce(packet_data.begin() + static_cast<long>(offset), 
+                                packet_data.begin() + static_cast<long>(offset + 24));
+    offset += 24;
+    
+    // Read encrypted_routing_info length (4 bytes)
+    if (offset + 4 > packet_data.size()) return result;
+    uint32_t routing_len = 0;
+    for (int i = 0; i < 4; ++i) {
+        routing_len = (routing_len << 8) | packet_data[offset + static_cast<size_t>(i)];
+    }
+    offset += 4;
+    
+    // Read encrypted routing info
+    if (offset + routing_len > packet_data.size()) return result;
+    std::vector<uint8_t> encrypted_routing(packet_data.begin() + static_cast<long>(offset),
+                                            packet_data.begin() + static_cast<long>(offset + routing_len));
+    offset += routing_len;
+    
+    // Decrypt this layer
+    auto shared_secret = compute_shared_secret(my_private_key, next_hop_pubkey);
+    auto decrypted_routing = decrypt_data(encrypted_routing, shared_secret, nonce);
+    
+    // Parse decrypted routing: "next_hop_id|FINAL" or "next_hop_id|RELAY"
+    std::string routing_str(decrypted_routing.begin(), decrypted_routing.end());
+    size_t pipe_pos = routing_str.find('|');
+    
+    if (pipe_pos == std::string::npos) return result;
+    
+    result.next_hop_id = routing_str.substr(0, pipe_pos);
+    std::string action = routing_str.substr(pipe_pos + 1);
+    
+    if (action == "FINAL") {
+        result.is_final_destination = true;
+        // Remaining packet is the encrypted payload for final destination
+        result.remaining_packet.assign(packet_data.begin() + static_cast<long>(offset), packet_data.end());
+    } else {
+        // RELAY - pass remaining packet to next hop
+        result.remaining_packet.assign(packet_data.begin() + static_cast<long>(offset), packet_data.end());
+    }
+    
+    result.success = true;
+    return result;
+}
+
+// ============================================================================
+// MultiProtocolNode Implementation
+// ============================================================================
+
+MultiProtocolNode::MultiProtocolNode(
+    const std::string& node_id,
+    ILoRaDriver* radio,
+    ITimeProvider* time_provider,
+    ILogger* logger)
+    : node_id_(node_id), radio_(radio), time_(time_provider), logger_(logger) {
+    
+    shadowlink_node_ = std::make_unique<ShadowlinkNode>(node_id, radio, time_provider, logger);
+    
+    // Generate keypair for this node
+    node_keypair_ = bridge_.generate_keypair();
+    
+    // Register this node's public key
+    bridge_.register_public_key(node_id, node_keypair_.public_key);
+    
+    if (logger_) {
+        logger_->log("Generated keypair for node: " + node_id);
+        logger_->log("Public key: " + bridge_.bytes_to_hex(node_keypair_.public_key).substr(0, 16) + "...");
+    }
+}
+
+void MultiProtocolNode::enable_meshtastic(bool enabled) {
+    meshtastic_enabled_ = enabled;
+    if (logger_ && enabled) {
+        logger_->log("Meshtastic protocol enabled for node: " + node_id_);
+    }
+}
+
+void MultiProtocolNode::enable_meshcore(bool enabled) {
+    meshcore_enabled_ = enabled;
+    if (logger_ && enabled) {
+        logger_->log("Meshcore protocol enabled for node: " + node_id_);
+    }
+}
+
+void MultiProtocolNode::enable_shadowlink(bool enabled) {
+    shadowlink_enabled_ = enabled;
+}
+
+void MultiProtocolNode::handle_received_raw(const std::string& raw_data, const std::string& incoming_from_id) {
+    auto protocol = bridge_.detect_protocol(raw_data);
+    
+    switch (protocol) {
+        case MeshProtocolBridge::ProtocolType::MESHTASTIC:
+            if (meshtastic_enabled_) {
+                auto mt_packet = meshtastic::MeshtasticPacket::deserialize(raw_data);
+                auto sl_packet = bridge_.meshtastic_to_shadowlink(mt_packet);
+                shadowlink_node_->handle_received_packet(sl_packet.serialize(), incoming_from_id);
+                packets_bridged_meshtastic_++;
+                if (logger_) logger_->log("Bridged Meshtastic packet to ShadowLink");
+            }
+            break;
+            
+        case MeshProtocolBridge::ProtocolType::MESHCORE:
+            if (meshcore_enabled_) {
+                auto mc_packet = meshcore::MeshcorePacket::deserialize(raw_data);
+                auto sl_packet = bridge_.meshcore_to_shadowlink(mc_packet);
+                shadowlink_node_->handle_received_packet(sl_packet.serialize(), incoming_from_id);
+                packets_bridged_meshcore_++;
+                if (logger_) logger_->log("Bridged Meshcore packet to ShadowLink");
+            }
+            break;
+            
+        case MeshProtocolBridge::ProtocolType::SHADOWLINK:
+            if (shadowlink_enabled_) {
+                shadowlink_node_->handle_received_packet(raw_data, incoming_from_id);
+                packets_shadowlink_native_++;
+            }
+            break;
+            
+        default:
+            if (logger_) logger_->log("Unknown protocol in received packet");
+            break;
+    }
+}
+
+void MultiProtocolNode::send_to_node(const std::string& dest_id, const std::string& payload, const std::string& priority) {
+    ShadowlinkPacket sl_packet;
+    sl_packet.packet_id = "PKT_" + std::to_string(time_->now_ms());
+    sl_packet.sender_id = node_id_;
+    sl_packet.dest_id = dest_id;
+    sl_packet.encrypted_data = payload;
+    sl_packet.packet_type = "DIRECT";
+    sl_packet.priority = priority;
+    sl_packet.ttl = 5;
+    
+    // Check if we need to bridge to another protocol
+    if (bridge_.should_bridge_to_meshtastic(sl_packet) && meshtastic_enabled_) {
+        auto mt_packet = bridge_.shadowlink_to_meshtastic(sl_packet);
+        std::string serialized = mt_packet.serialize();
+        radio_->sendPacket(dest_id, serialized);
+        packets_bridged_meshtastic_++;
+        if (logger_) logger_->log("Sent via Meshtastic protocol");
+    } else if (bridge_.should_bridge_to_meshcore(sl_packet) && meshcore_enabled_) {
+        auto mc_packet = bridge_.shadowlink_to_meshcore(sl_packet);
+        std::string serialized = mc_packet.serialize();
+        radio_->sendPacket(dest_id, serialized);
+        packets_bridged_meshcore_++;
+        if (logger_) logger_->log("Sent via Meshcore protocol");
+    } else {
+        shadowlink_node_->enqueue_packet(sl_packet, dest_id);
+        shadowlink_node_->process_queue();
+        packets_shadowlink_native_++;
+    }
+}
+
+void MultiProtocolNode::import_public_key(const std::string& node_id, const std::string& key_hex, const std::string& protocol_hint) {
+    auto key_bytes = bridge_.hex_to_bytes(key_hex);
+    
+    if (protocol_hint == "meshtastic" || protocol_hint == "MT") {
+        meshtastic::PublicKey pk;
+        pk.key_bytes = key_bytes;
+        bridge_.register_meshtastic_key(node_id, pk);
+        if (logger_) logger_->log("Registered Meshtastic key for: " + node_id);
+    } else if (protocol_hint == "meshcore" || protocol_hint == "MC") {
+        meshcore::PublicKey pk;
+        pk.key_bytes = key_bytes;
+        bridge_.register_meshcore_key(node_id, pk);
+        if (logger_) logger_->log("Registered Meshcore key for: " + node_id);
+    } else {
+        bridge_.register_public_key(node_id, key_bytes);
+        if (logger_) logger_->log("Registered public key for: " + node_id);
+    }
+}
+
+void MultiProtocolNode::set_node_keypair(const KeyPair& keypair) {
+    node_keypair_ = keypair;
+    bridge_.register_public_key(node_id_, node_keypair_.public_key);
+    if (logger_) {
+        logger_->log("Updated keypair for node: " + node_id_);
+    }
+}
+
+void MultiProtocolNode::send_secure_routed(
+    const std::string& dest_id,
+    const std::string& payload,
+    const std::vector<std::string>& route_path) {
+    
+    if (logger_) {
+        logger_->log("Creating onion-routed packet to " + dest_id + " via " + 
+                    std::to_string(route_path.size()) + " hops");
+    }
+    
+    // Create onion packet
+    auto onion = bridge_.create_onion_packet(payload, route_path, dest_id, node_keypair_.private_key);
+    
+    if (onion.encrypted_hops.empty()) {
+        if (logger_) logger_->log("Failed to create onion packet - missing keys");
+        return;
+    }
+    
+    // Serialize onion packet for transmission
+    std::vector<uint8_t> packet_data;
+    
+    // Serialize first hop
+    const auto& first_hop = onion.encrypted_hops[0];
+    
+    // Format: [pubkey(32)][nonce(24)][routing_len(4)][encrypted_routing][remaining_hops]
+    packet_data.insert(packet_data.end(), first_hop.next_hop_pubkey.begin(), first_hop.next_hop_pubkey.end());
+    packet_data.insert(packet_data.end(), first_hop.nonce.begin(), first_hop.nonce.end());
+    
+    // Write length as big-endian 4 bytes
+    uint32_t routing_len = static_cast<uint32_t>(first_hop.encrypted_routing_info.size());
+    packet_data.push_back(static_cast<uint8_t>((routing_len >> 24) & 0xFF));
+    packet_data.push_back(static_cast<uint8_t>((routing_len >> 16) & 0xFF));
+    packet_data.push_back(static_cast<uint8_t>((routing_len >> 8) & 0xFF));
+    packet_data.push_back(static_cast<uint8_t>(routing_len & 0xFF));
+    
+    packet_data.insert(packet_data.end(), 
+                      first_hop.encrypted_routing_info.begin(), 
+                      first_hop.encrypted_routing_info.end());
+    
+    // Add remaining hops and payload
+    for (size_t i = 1; i < onion.encrypted_hops.size(); ++i) {
+        const auto& hop = onion.encrypted_hops[i];
+        packet_data.insert(packet_data.end(), hop.next_hop_pubkey.begin(), hop.next_hop_pubkey.end());
+        packet_data.insert(packet_data.end(), hop.nonce.begin(), hop.nonce.end());
+        
+        uint32_t len = static_cast<uint32_t>(hop.encrypted_routing_info.size());
+        packet_data.push_back(static_cast<uint8_t>((len >> 24) & 0xFF));
+        packet_data.push_back(static_cast<uint8_t>((len >> 16) & 0xFF));
+        packet_data.push_back(static_cast<uint8_t>((len >> 8) & 0xFF));
+        packet_data.push_back(static_cast<uint8_t>(len & 0xFF));
+        
+        packet_data.insert(packet_data.end(), 
+                          hop.encrypted_routing_info.begin(), 
+                          hop.encrypted_routing_info.end());
+    }
+    
+    // Add final encrypted payload
+    packet_data.insert(packet_data.end(), onion.encrypted_payload.begin(), onion.encrypted_payload.end());
+    
+    // Convert to string for transmission
+    std::string packet_str(packet_data.begin(), packet_data.end());
+    
+    // Send to first hop
+    if (!route_path.empty()) {
+        radio_->sendPacket(route_path[0], packet_str);
+        if (logger_) {
+            logger_->log("Sent onion packet (" + std::to_string(packet_data.size()) + 
+                        " bytes) to first hop: " + route_path[0]);
+        }
+    }
+}
+
+void MultiProtocolNode::export_public_keys() const {
+    if (logger_) {
+        logger_->log("=== Public Key Registry ===");
+        // In production, iterate and export keys
+        logger_->log("Total keys registered: (implementation pending)");
+    }
+}
+
+void MultiProtocolNode::discover_cross_protocol_routes() {
+    if (logger_) {
+        logger_->log("Discovering cross-protocol routes...");
+    }
+    // Route discovery implementation would go here
+}
+
+void MultiProtocolNode::update_bridge_route(
+    const std::string& dest, 
+    const std::vector<std::string>& path, 
+    MeshProtocolBridge::ProtocolType protocol) {
+    (void)dest; (void)path; (void)protocol;
+    // Route update implementation
+}
+
+void MultiProtocolNode::log_bridge_stats() const {
+    if (logger_) {
+        logger_->log("=== Protocol Bridge Statistics ===");
+        logger_->log("Packets via Meshtastic: " + std::to_string(packets_bridged_meshtastic_));
+        logger_->log("Packets via Meshcore: " + std::to_string(packets_bridged_meshcore_));
+        logger_->log("Packets via ShadowLink: " + std::to_string(packets_shadowlink_native_));
+        logger_->log("Meshtastic enabled: " + std::string(meshtastic_enabled_ ? "Yes" : "No"));
+        logger_->log("Meshcore enabled: " + std::string(meshcore_enabled_ ? "Yes" : "No"));
+        logger_->log("ShadowLink enabled: " + std::string(shadowlink_enabled_ ? "Yes" : "No"));
+    }
+}
+
+} // namespace shadowlink

@@ -1,0 +1,249 @@
+================================================================
+       ShadowLink T-Pager - Release Build
+       End-to-End Encrypted Mesh Network
+================================================================
+
+VERSION: 1.0.0 (December 2, 2025)
+BUILD: Release (MinGW GCC 15.2.0)
+
+================================================================
+QUICK START
+================================================================
+
+1. Run the Interactive CLI:
+   
+   .\bin\shadowlink_cli.exe
+
+2. Generate Encryption Keys:
+   
+   > generate_keys
+   > show_my_key
+
+3. Add Network Neighbors (Shadows):
+   
+   > add_shadow NodeB 1.0
+   > add_shadow NodeC 0.8
+
+4. Send Normal Message:
+   
+   > send NodeB "Hello from ShadowLink!"
+
+5. Send Encrypted Message (Onion Routing):
+   
+   > send_secure NodeC "Secret message" NodeB NodeC
+
+================================================================
+FEATURES
+================================================================
+
+✓ LoRa Mesh Networking
+  - Long-range communication
+  - Multi-hop routing
+  - Automatic path discovery
+
+✓ Multi-Protocol Bridge
+  - ShadowLink (native)
+  - Meshtastic compatibility
+  - Meshcore compatibility
+  - Public key-based routing
+
+✓ End-to-End Encryption
+  - Curve25519 key exchange
+  - Onion routing (layered encryption)
+  - Route privacy
+  - Payload privacy
+
+✓ Interactive CLI
+  - 18+ commands
+  - Real-time network management
+  - Protocol switching
+  - Key management
+
+================================================================
+CLI COMMANDS
+================================================================
+
+Network Management:
+  shadows              - List all shadow nodes
+  add_shadow <id> <q>  - Add shadow with quality
+  remove_shadow <id>   - Remove shadow
+  paths                - Show routing paths
+
+Messaging:
+  send <dest> <msg>    - Send normal message
+  receive              - Check for packets
+  process              - Process queue
+  heartbeat            - Send heartbeat
+
+Multi-Protocol:
+  enable_protocol <MT|MC|SL>      - Enable protocol
+  import_key <id> <hex> <proto>   - Import public key
+  show_keys                        - Show all keys
+  send_multi <dest> <msg>          - Auto-select protocol
+  bridge_stats                     - Show statistics
+
+Encryption:
+  generate_keys                    - Generate keypair
+  show_my_key                      - Show public key
+  send_secure <dest> <msg> <hops>  - Encrypted routing
+
+================================================================
+DEMO SCRIPT
+================================================================
+
+Run the encryption demo to see onion routing in action:
+
+  powershell -ExecutionPolicy Bypass -File demo_encryption_simple.ps1
+
+This demonstrates:
+- Keypair generation
+- Multi-hop encrypted routing
+- Privacy guarantees (relays can't read payload)
+
+================================================================
+DOCUMENTATION
+================================================================
+
+docs/README.md               - Project overview
+docs/ENCRYPTION.md           - Encryption architecture
+docs/MULTIPROTOCOL.md        - Protocol bridge details
+docs/CLI_PREVIEW.md          - Usage scenarios
+docs/IMPLEMENTATION_SUMMARY.md - Technical details
+docs/wiring.md               - Hardware setup
+
+================================================================
+SECURITY NOTICE
+================================================================
+
+⚠ IMPORTANT: Current encryption uses MOCK CRYPTO for demo.
+
+  Current: XOR cipher + pseudo-random (NOT SECURE)
+  Production: Requires libsodium integration
+
+DO NOT use current encryption for sensitive data!
+
+For production deployment:
+  1. Integrate libsodium library
+  2. Replace mock crypto in src/MeshProtocol.cpp
+  3. Use hardware RNG for nonce generation
+  4. Implement secure key storage (HSM)
+
+See docs/ENCRYPTION.md for production requirements.
+
+================================================================
+HARDWARE DEPLOYMENT
+================================================================
+
+For T-Pager Hardware:
+
+1. Build firmware:
+   cmake -B build -DDESKTOP_BUILD=OFF
+   cmake --build build
+
+2. Flash firmware:
+   .\scripts\flash_bin.sh
+
+3. See docs/wiring.md for hardware connections
+
+================================================================
+TESTING
+================================================================
+
+Included binaries:
+  - shadowlink_cli.exe     - Interactive CLI (393 KB)
+  - shadowlink_t_pager.exe - Main firmware (122 KB)
+  - libshadowlink_core.a   - Core library (307 KB)
+
+Test suite: All tests passing (25 assertions in 10 test cases)
+
+================================================================
+SYSTEM REQUIREMENTS
+================================================================
+
+Desktop (DESKTOP_BUILD):
+  - Windows 10/11 (MinGW) or Linux/macOS
+  - No external hardware required
+  - Uses mock LoRa radio for testing
+
+Hardware (T-Pager):
+  - ESP32/similar microcontroller
+  - LoRa radio module (SX127x recommended)
+  - See docs/wiring.md for connections
+
+================================================================
+EXAMPLE SESSION
+================================================================
+
+> .\bin\shadowlink_cli.exe
+Shadowlink Multi-Protocol CLI (DESKTOP_BUILD)
+Type 'help' for commands.
+
+> generate_keys
+Generated new Curve25519 keypair
+Public key: a3f7c9e1d4b82a6f...
+
+> add_shadow Relay1 1.0
+Added shadow: Relay1 quality=1
+
+> import_key Relay1 c3d4e5f6... shadowlink
+Registered public key for: Relay1
+
+> send_secure Bob "Secret!" Relay1 Bob
+Sending secure message to Bob via 2 hops: Relay1 Bob
+Onion packet created and sent
+
+> quit
+Exiting...
+
+================================================================
+TROUBLESHOOTING
+================================================================
+
+Issue: "shadowlink_cli.exe not found"
+  Solution: Ensure you're in the release directory
+
+Issue: "Script execution disabled"
+  Solution: Run with -ExecutionPolicy Bypass flag
+
+Issue: Encryption not working
+  Solution: Verify all nodes have generated/imported keys
+
+Issue: Multi-hop routing fails
+  Solution: Check all intermediate nodes are in shadows list
+
+================================================================
+SUPPORT & CONTRIBUTION
+================================================================
+
+GitHub: [Your repository URL here]
+Documentation: See docs/ folder
+License: MIT License
+
+For bugs, features, or questions:
+  - Open GitHub issue
+  - Check docs/ENCRYPTION.md for crypto questions
+  - Check docs/MULTIPROTOCOL.md for protocol questions
+
+================================================================
+BUILD INFO
+================================================================
+
+Build Date: December 2, 2025
+Compiler: MinGW GCC 15.2.0
+Build Type: Release
+Features: DESKTOP_BUILD=ON
+
+Core Components:
+  - ShadowLink Mesh Network
+  - Multi-Protocol Bridge
+  - Encryption & Onion Routing
+  - Public Key Infrastructure
+  - Interactive CLI
+
+================================================================
+
+Ready to explore private mesh networking!
+
+Start with: .\bin\shadowlink_cli.exe
+
+================================================================

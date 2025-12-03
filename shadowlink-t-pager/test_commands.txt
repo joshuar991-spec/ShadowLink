@@ -1,0 +1,3 @@
+generate_keys
+show_my_key
+quit

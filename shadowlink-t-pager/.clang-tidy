@@ -1,0 +1,25 @@
+---
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  modernize-*,
+  performance-*,
+  readability-*,
+  misc-*,
+  cppcoreguidelines-*,
+  hicpp-*,
+  portability-*
+CheckOptions:
+  - key: modernize-use-nullptr.NullMacros
+    value: 'NULL'
+  - key: modernize-use-override.CheckVirtualFunction
+    value: '1'
+HeaderFilterRegex: '^(include/|src/|test/)'
+AnalyzeTemporaryDtors: true
+# Allow a reasonable number of warnings so CI doesn't fail on older style-only issues
+MaxWarnings: 50
+FormatStyle: file
+# Silence these checks that trigger false positives in our test mocks or host stubs
+SuppressWarnings: 'clang-analyzer-deadcode.DeadStores,cppcoreguidelines-owning-memory,google-runtime-int,cert-msc30-c'
+...

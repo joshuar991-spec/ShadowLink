@@ -1,0 +1,65 @@
+#include "LoRaDriver.h"
+// Include host mocks for LoRa/Arduino in DESKTOP_BUILD; otherwise platform headers should provide these
+#ifdef DESKTOP_BUILD
+#include "Arduino.h"
+#include "LoRa.h"
+#else
+#include <Arduino.h>
+#include <SPI.h>
+#include <LoRa.h>
+#endif
+
+namespace shadowlink {
+
+LoRaDriver::LoRaDriver() : current_tx_power_dbm(0) {}
+
+void LoRaDriver::setRegion(const std::string& region_code) {
+    if (region_code == "US") {
+        LoRa.setFrequency(LORA_FREQUENCY);
+    } else {
+        // Handle other regions as necessary
+    }
+}
+
+bool LoRaDriver::setTxPower(float dbm) {
+    current_tx_power_dbm = dbm;
+    LoRa.setTxPower(static_cast<int>(dbm));
+    return true;
+}
+
+void LoRaDriver::initialize(uint64_t freq_hz) {
+    LoRa.begin(freq_hz);
+}
+
+bool LoRaDriver::sendPacket(const std::string& nextHopId, const std::string& data) {
+    LoRa.beginPacket();
+    LoRa.write((const uint8_t*)nextHopId.c_str(), nextHopId.length());
+    LoRa.write((const uint8_t*)data.c_str(), data.length());
+    return LoRa.endPacket() != 0;
+}
+
+std::string LoRaDriver::receivePacket() {
+    int packetSize = LoRa.parsePacket();
+    if (packetSize) {
+        std::string incomingData;
+        while (LoRa.available()) {
+            incomingData += static_cast<char>(LoRa.read());
+        }
+        return incomingData;
+    }
+    return "";
+}
+
+void LoRaDriver::setTestMode(bool enabled) {
+    (void)enabled; // Silence unused parameter warning when test mode isn't used on host
+}
+
+RegionRegulation LoRaDriver::currentRegulation() const {
+    return RegionRegulation{ "US", 902000000, 928000000, 30.0, 1.0, false };
+}
+
+float LoRaDriver::currentTxPowerDbm() const {
+    return current_tx_power_dbm;
+}
+
+} // namespace shadowlink

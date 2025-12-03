@@ -1,0 +1,48 @@
+name: Auto-format PR
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * *'
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  format-autofix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-format git python3-pip
+          pip3 install pre-commit
+      - name: Run formatting script
+        run: |
+          ./scripts/format.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --quiet --exit-code; then
+            echo 'No formatting changes'
+          else
+            git commit -m "Auto-format code (clang-format)"
+            # If this is a pull_request (workflow), push formatting commit back to the PR branch if permitted
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              echo "Push commit back to PR branch"
+              git push origin HEAD:${{ github.event.pull_request.head.ref }} || true
+            else
+              # Create branch and PR if not possible
+              git branch -M format-auto
+              git push -u origin format-auto --force
+            fi
+          fi
+      - name: Create PR with formatting changes
+        uses: peter-evans/create-pull-request@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          title: "Auto-format: clang-format applied"
+          body: "This PR applies clang-format to project files."
+          base: main
+          head: format-auto
+          draft: true

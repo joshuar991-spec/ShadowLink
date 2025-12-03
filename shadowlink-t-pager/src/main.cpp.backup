@@ -1,0 +1,54 @@
+#include <Arduino.h>
+#include <memory>
+#include "ShadowLink.h"
+#include "LoRaDriver.h"
+#include "TimeProvider.h"
+#include "Logger.h"
+#include "board_config.h"
+#include "app_config.h"
+
+using namespace shadowlink;
+
+std::unique_ptr<ILoRaDriver> radioDriver;
+std::unique_ptr<ITimeProvider> timeProvider;
+ILogger* logger = nullptr; // global pointer used by other parts of the code (owned by logger_owner)
+
+std::unique_ptr<ShadowlinkNode> node;
+
+void setup() {
+    Serial.begin(115200);
+    
+    // Initialize logger and own it with a unique_ptr to prevent leaks
+    static std::unique_ptr<ILogger> logger_owner = std::make_unique<Logger>();
+    logger = logger_owner.get();
+    logger->log("Initializing Shadowlink Node...");
+
+    // Initialize time provider
+    timeProvider = std::make_unique<TimeProvider>();
+
+    // Initialize LoRa driver
+    radioDriver = std::make_unique<LoRaDriver>();
+    radioDriver->initialize(LORA_FREQUENCY);
+
+    // Create Shadowlink Node
+    node = std::make_unique<ShadowlinkNode>("T-Pager", radioDriver.get(), timeProvider.get(), logger);
+    logger->log("Shadowlink Node initialized.");
+}
+
+void loop() {
+    // Handle incoming packets and process the queue
+    node->process_queue();
+
+    // Send heartbeat periodically
+    static ms_t last_heartbeat = 0;
+    if (timeProvider->now_ms() - last_heartbeat >= HEARTBEAT_INTERVAL_MS) {
+        node->send_heartbeat();
+        last_heartbeat = timeProvider->now_ms();
+    }
+
+    // Check for timeouts
+    node->check_timeouts();
+
+    // Add a small delay to avoid busy-waiting
+    delay(100);
+}

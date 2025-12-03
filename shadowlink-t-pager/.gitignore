@@ -1,0 +1,50 @@
+# PlatformIO build artifacts
+.pio/
+.piolibdeps/
+.coverage/
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# CMake / build directories
+build/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+Testing/
+Makefile
+CTestTestfile.cmake
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+
+# OS-specific junk
+.DS_Store
+Thumbs.db
+
+# Binary outputs
+*.bin
+*.elf
+*.map
+
+# Python virtual envs (if any)
+.venv/
+venv/
+
+# CLion / JetBrains
+.idea/
+
+# Node (if scripts)
+node_modules/
+
+# Misc
+*.swp
+*.swo

@@ -1,0 +1,18 @@
+#include "TimeProvider.h"
+#ifdef DESKTOP_BUILD
+#include "Arduino.h"
+#else
+#include <Arduino.h>
+#endif
+
+namespace shadowlink {
+
+ms_t TimeProvider::now_ms() const {
+#ifdef DESKTOP_BUILD
+    return static_cast<ms_t>(millis());
+#else
+    return static_cast<ms_t>(::millis());
+#endif
+}
+
+} // namespace shadowlink
